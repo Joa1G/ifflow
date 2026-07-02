@@ -491,6 +491,23 @@ ADRs numerados. Cada um explica **por que** uma decisão foi tomada, para que o 
 
 **Revisitar se**: o sistema sair do piloto e precisar atender > 500 req/s, OU se uma integração externa de longa duração (chamada bloqueante > 1s) virar gargalo recorrente.
 
+### ADR-016 — Rate limiting em memória exige instância única no piloto
+**Status**: Aceito (02/07)
+
+**Contexto**: O rate limiting via slowapi é a mitigação declarada contra brute-force de login (ADR-002 e tabela do modelo de ameaças). Por padrão, o slowapi guarda os contadores **na memória do processo**. Isso entra em conflito com a escala horizontal citada no ADR-001: com mais de um worker ou instância, cada processo teria seu próprio contador — o limite efetivo multiplicaria pelo número de processos e reiniciaria a cada restart/deploy, enfraquecendo a proteção. A solução canônica (storage compartilhado via Redis) está fora do MVP por ADR-001/013 (sem infra extra).
+
+Além disso, atrás do reverse proxy da plataforma (Railway/Render), `get_remote_address` só enxerga o IP real do cliente se o backend confiar no `X-Forwarded-For` — do contrário todos os clientes caem no mesmo balde (o IP do proxy).
+
+**Decisão**: No piloto, o backend roda como **processo único** — uvicorn com `--workers 1` (explícito no Dockerfile) e **instâncias = 1** na plataforma de deploy (sem autoscaling horizontal). O contador em memória passa a ser correto sem nenhuma infra nova. O Dockerfile também sobe com `--proxy-headers --forwarded-allow-ips=*` para que o rate limit por IP funcione atrás do proxy. **Não** adotamos Redis agora.
+
+**Consequências**:
+- (+) Rate limit por IP se comporta como projetado, com zero dependência nova.
+- (+) Coerente com a escala prevista (ADR-001, ~100 req/s, um processo de capacitação no piloto), que cabe folgada em uma instância.
+- (−) Sem escala horizontal enquanto durar esta decisão — aceitável no piloto.
+- (−) A restrição de instância única precisa ser respeitada também na configuração da plataforma (fora do repo); um comentário no Dockerfile registra o motivo para evitar regressão.
+
+**Revisitar se**: o sistema precisar de mais de uma instância/worker. Nesse momento, migrar o storage do slowapi para Redis é uma mudança de ~1 linha (`Limiter(..., storage_uri=REDIS_URL)`) + add-on gerenciado da plataforma + variável de ambiente. Essa migração substitui esta decisão.
+
 ---
 
 ## Segurança — resumo do modelo de ameaças
