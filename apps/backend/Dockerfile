@@ -45,4 +45,10 @@ EXPOSE 8000
 # atacante e ainda gera DoS auto-infligido no login). "*" confia no proxy da
 # plataforma, que sobrescreve o XFF de entrada. Restrinja ao CIDR do proxy se a
 # plataforma expor esse dado.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+#
+# --workers 1: o rate limit (slowapi) guarda os contadores em memoria do
+# processo. Com mais de um worker/instancia o limite multiplicaria e reiniciaria
+# a cada restart, enfraquecendo a protecao de brute-force. No piloto rodamos
+# processo unico (ver ADR-016); manter instancias=1 tambem na plataforma de
+# deploy. Migrar para Redis (storage_uri do slowapi) quando precisar escalar.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--workers", "1"]
