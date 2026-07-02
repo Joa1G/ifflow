@@ -36,10 +36,10 @@ class ProcessCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=255)
     short_description: str = Field(min_length=1, max_length=500)
-    full_description: str = Field(min_length=1)
+    full_description: str = Field(min_length=1, max_length=50_000)
     category: ProcessCategory
     estimated_time: str = Field(min_length=1, max_length=100)
-    requirements: list[str] = Field(default_factory=list)
+    requirements: list[str] = Field(default_factory=list, max_length=100)
 
 
 class ProcessUpdate(BaseModel):
@@ -52,10 +52,10 @@ class ProcessUpdate(BaseModel):
 
     title: str | None = Field(default=None, min_length=1, max_length=255)
     short_description: str | None = Field(default=None, min_length=1, max_length=500)
-    full_description: str | None = Field(default=None, min_length=1)
+    full_description: str | None = Field(default=None, min_length=1, max_length=50_000)
     category: ProcessCategory | None = None
     estimated_time: str | None = Field(default=None, min_length=1, max_length=100)
-    requirements: list[str] | None = None
+    requirements: list[str] | None = Field(default=None, max_length=100)
 
 
 class ProcessAdminView(BaseModel):
@@ -256,7 +256,7 @@ class StepResourceCreate(BaseModel):
     type: ResourceType
     title: str = Field(min_length=1, max_length=255)
     url: str | None = Field(default=None, max_length=2048)
-    content: str | None = None
+    content: str | None = Field(default=None, max_length=50_000)
 
 
 class StepResourceUpdate(BaseModel):
@@ -268,7 +268,7 @@ class StepResourceUpdate(BaseModel):
     type: ResourceType | None = None
     title: str | None = Field(default=None, min_length=1, max_length=255)
     url: str | None = Field(default=None, max_length=2048)
-    content: str | None = None
+    content: str | None = Field(default=None, max_length=50_000)
 
 
 class StepResourceAdminView(BaseModel):

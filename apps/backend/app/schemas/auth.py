@@ -8,7 +8,14 @@ ficam nos services.
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.core.enums import UserRole, UserStatus
 
@@ -16,12 +23,15 @@ from app.core.enums import UserRole, UserStatus
 class RegisterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str
-    email: EmailStr
-    siape: str
-    sector: str
-    password: str
-    password_confirmation: str
+    # max_length alinhado com as colunas do model User (evita 500 no INSERT e
+    # limita payloads grandes). password limitado a 128 para nao alimentar o
+    # argon2 com entradas gigantes.
+    name: str = Field(min_length=1, max_length=255)
+    email: EmailStr = Field(max_length=255)
+    siape: str = Field(min_length=1, max_length=20)
+    sector: str = Field(min_length=1, max_length=255)
+    password: str = Field(max_length=128)
+    password_confirmation: str = Field(max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -87,9 +97,9 @@ class PasswordResetRequestResponse(BaseModel):
 class PasswordResetConfirm(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    token: str
-    new_password: str
-    new_password_confirmation: str
+    token: str = Field(min_length=1, max_length=512)
+    new_password: str = Field(max_length=128)
+    new_password_confirmation: str = Field(max_length=128)
 
     @field_validator("new_password")
     @classmethod

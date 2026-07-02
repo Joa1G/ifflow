@@ -18,23 +18,56 @@ from app.routers import progress as progress_router
 from app.routers import sectors as sectors_router
 from app.routers import super_admin_users as super_admin_users_router
 
+_is_production = settings.environment == "production"
+
+# Em producao escondemos /docs, /redoc e /openapi.json: eles expoem toda a
+# superficie da API sem necessidade em runtime. Em dev/test seguem abertos para
+# facilitar o trabalho e a geracao de tipos do frontend (sync-api-types.sh).
 app = FastAPI(
     title="IFFLOW API",
     description="Backend do portal de fluxos de processos da PROAD/IFAM",
     version="0.1.0",
+    docs_url=None if _is_production else "/docs",
+    redoc_url=None if _is_production else "/redoc",
+    openapi_url=None if _is_production else "/openapi.json",
 )
 
 # CORS: libera a origem do frontend (dev: http://localhost:5173).
-# Configuração completa (headers de segurança, trusted hosts, lista de origens
-# por ambiente) é escopo da task B-27 — aqui vai o mínimo para destravar o
-# fluxo de login em dev.
+# Headers de seguranca basicos sao aplicados pelo middleware `security_headers`
+# logo abaixo. Ainda pendente para a B-27: TrustedHostMiddleware e lista de
+# origens permitidas por ambiente.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],
-    allow_credentials=True,
+    # Auth e via Bearer token no header Authorization, nao cookie — nao
+    # precisamos de allow_credentials (que so importa para cookies/credenciais
+    # do browser). Manter False reduz a superficie do CORS.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Adiciona headers de seguranca a toda resposta.
+
+    Cobre parte do que a B-27 previa: anti-MIME-sniffing, anti-clickjacking e
+    Referrer-Policy em qualquer ambiente; HSTS apenas em producao (em dev o
+    backend roda em HTTP e HSTS atrapalharia). CSP nao e definida aqui porque
+    a API so devolve JSON — a politica de conteudo relevante e a do frontend.
+    """
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if _is_production:
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
+    return response
+
 
 # Rate limiting: o Limiter vive em routers/auth.py (onde e usado via decorator).
 # Precisa estar em app.state para que SlowAPIMiddleware o encontre em cada request.

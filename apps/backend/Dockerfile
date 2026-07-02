@@ -38,4 +38,11 @@ USER app
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers + --forwarded-allow-ips: em producao o backend fica atras do
+# reverse proxy da plataforma (Railway/Render), que injeta X-Forwarded-For. Sem
+# confiar nesse header, get_remote_address (slowapi) enxerga o IP do proxy para
+# TODOS os clientes e o rate limit por IP vira um balde unico global (nao isola
+# atacante e ainda gera DoS auto-infligido no login). "*" confia no proxy da
+# plataforma, que sobrescreve o XFF de entrada. Restrinja ao CIDR do proxy se a
+# plataforma expor esse dado.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

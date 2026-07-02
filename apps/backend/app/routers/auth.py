@@ -33,10 +33,15 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=201)
+@limiter.limit("10/hour")
 def register(
+    request: Request,  # noqa: ARG001 — exigido pelo decorator @limiter.limit
     data: RegisterRequest,
     session: Session = Depends(get_session),
 ) -> RegisterResponse:
+    # Rate limit: /register e anonimo e cada chamada dispara um hash argon2
+    # (caro de proposito) + um INSERT. Sem limite, e vetor de exaustao de CPU
+    # e de flood de contas PENDING. 10/hora/IP e folgado para uso legitimo.
     user = auth_service.register_user(session, data)
     return RegisterResponse(
         id=user.id,
