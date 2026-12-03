@@ -32,7 +32,12 @@ from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.enums import ProcessCategory, ProcessStatus, UserRole
-from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.exceptions import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from app.models.flow_step import FlowStep
 from app.models.process import Process
 from app.models.sector import Sector
@@ -44,6 +49,7 @@ from app.schemas.process import (
     ProcessUpdate,
     StepResourceCreate,
     StepResourceUpdate,
+    StepRoute,
 )
 
 logger = logging.getLogger(__name__)
@@ -400,6 +406,76 @@ def _load_step_in_process(
     return step
 
 
+def _validate_routes(
+    session: Session,
+    process_id: UUID,
+    routes: list[StepRoute],
+    *,
+    step_id: UUID | None = None,
+) -> list[dict[str, str]]:
+    """Valida as saidas de uma etapa e devolve o formato gravado no JSON.
+
+    Regras (400 INVALID_STEP_ROUTE):
+    - o destino nao pode ser a propria etapa;
+    - todo destino precisa ser uma etapa existente DO MESMO processo. Isso
+      tambem barra IDOR: um id de etapa de outro processo nao e aceito e a
+      mensagem nao diz se ele existe em outro lugar.
+
+    O JSON guarda o id como string — o tipo UUID nao e serializavel em JSON.
+    """
+    if not routes:
+        return []
+
+    target_ids = {route.target_step_id for route in routes}
+    if step_id is not None and step_id in target_ids:
+        raise ValidationError(
+            "Uma etapa nao pode ter saida para ela mesma.",
+            code="INVALID_STEP_ROUTE",
+        )
+
+    found = set(
+        session.exec(
+            select(FlowStep.id).where(
+                FlowStep.process_id == process_id,
+                FlowStep.id.in_(target_ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    )
+    missing = target_ids - found
+    if missing:
+        raise ValidationError(
+            "A saida aponta para uma etapa que nao existe neste processo.",
+            code="INVALID_STEP_ROUTE",
+            details={"invalid_target_step_ids": sorted(str(i) for i in missing)},
+        )
+
+    return [
+        {"label": route.label, "target_step_id": str(route.target_step_id)}
+        for route in routes
+    ]
+
+
+def _remap_routes(
+    routes: list[dict[str, str]], id_map: dict[str, UUID]
+) -> list[dict[str, str]]:
+    """Troca os destinos das saidas usando `id_map` (id antigo -> id novo).
+
+    Usado na clonagem e no merge de propostas (B-30), quando as etapas mudam
+    de id. Saida cujo destino nao esta no mapa (etapa removida) e descartada
+    — melhor perder uma seta do que apontar para uma etapa de outro processo.
+    Sempre devolve uma lista NOVA: reatribuir a coluna JSON e o que faz o
+    SQLAlchemy perceber a mudanca.
+    """
+    return [
+        {
+            "label": route["label"],
+            "target_step_id": str(id_map[route["target_step_id"]]),
+        }
+        for route in routes
+        if route["target_step_id"] in id_map
+    ]
+
+
 def create_flow_step(
     session: Session,
     process_id: UUID,
@@ -422,6 +498,8 @@ def create_flow_step(
             code="SECTOR_NOT_FOUND",
         )
 
+    routes = _validate_routes(session, process_id, data.routes)
+
     step = FlowStep(
         process_id=process_id,
         sector_id=data.sector_id,
@@ -430,6 +508,8 @@ def create_flow_step(
         description=data.description,
         responsible=data.responsible,
         estimated_time=data.estimated_time,
+        is_conditional=data.is_conditional,
+        routes=routes,
     )
     session.add(step)
     session.commit()
@@ -457,6 +537,16 @@ def update_flow_step(
     step = _load_step_in_process(session, process_id, step_id)
 
     updates = data.model_dump(exclude_unset=True)
+
+    # Campos novos tratados a parte: `null` e ignorado (colunas NOT NULL) e
+    # `routes` passa pela validacao de destino antes de virar JSON.
+    is_conditional = updates.pop("is_conditional", None)
+    if is_conditional is not None:
+        step.is_conditional = is_conditional
+    if updates.pop("routes", None) is not None and data.routes is not None:
+        step.routes = _validate_routes(
+            session, process_id, data.routes, step_id=step.id
+        )
 
     if "sector_id" in updates and session.get(Sector, updates["sector_id"]) is None:
         raise NotFoundError("Setor nao encontrado.", code="SECTOR_NOT_FOUND")
@@ -489,6 +579,20 @@ def delete_flow_step(
         session, process_id, requester_id=requester_id, requester_role=requester_role
     )
     step = _load_step_in_process(session, process_id, step_id)
+
+    # Remove as saidas de outras etapas que apontavam para esta — sem isso
+    # ficariam setas para uma etapa que nao existe mais.
+    target = str(step_id)
+    siblings = session.exec(
+        select(FlowStep).where(
+            FlowStep.process_id == process_id, FlowStep.id != step_id
+        )
+    ).all()
+    for sibling in siblings:
+        kept = [r for r in sibling.routes if r["target_step_id"] != target]
+        if len(kept) != len(sibling.routes):
+            sibling.routes = kept
+            session.add(sibling)
 
     session.delete(step)
     session.commit()
@@ -842,6 +946,11 @@ def _apply_proposal_merge(
     orig_steps_by_id: dict[UUID, FlowStep] = {step.id: step for step in original.steps}
     matched_orig_step_ids: set[UUID] = set()
 
+    # id da etapa na proposta -> etapa final no original. Usado no fim para
+    # remapear as saidas (`routes`), que na proposta apontam para ids da
+    # propria proposta.
+    final_step_by_prop_id: dict[str, FlowStep] = {}
+
     new_steps_payload: list[FlowStep] = []
     for prop_step in proposal.steps:
         match_id = prop_step.cloned_from_step_id
@@ -853,7 +962,9 @@ def _apply_proposal_merge(
             orig_step.sector_id = prop_step.sector_id
             orig_step.order_index = prop_step.order_index
             orig_step.estimated_time = prop_step.estimated_time
+            orig_step.is_conditional = prop_step.is_conditional
             orig_step.updated_at = now
+            final_step_by_prop_id[str(prop_step.id)] = orig_step
             session.add(orig_step)
             matched_orig_step_ids.add(match_id)
             _apply_step_resource_merge(
@@ -880,11 +991,13 @@ def _apply_proposal_merge(
             description=prop_step.description,
             responsible=prop_step.responsible,
             estimated_time=prop_step.estimated_time,
+            is_conditional=prop_step.is_conditional,
             cloned_from_step_id=None,
             created_at=now,
             updated_at=now,
         )
         session.add(new_step)
+        final_step_by_prop_id[str(prop_step.id)] = new_step
         for prop_res in prop_step.resources:
             session.add(
                 StepResource(
@@ -898,6 +1011,17 @@ def _apply_proposal_merge(
                     updated_at=now,
                 )
             )
+
+    # Saidas: so agora todas as etapas finais tem id conhecido (as novas
+    # recebem id no construtor via default_factory), entao da para traduzir
+    # "id na proposta" -> "id no original".
+    final_id_by_prop_id = {
+        prop_id: step.id for prop_id, step in final_step_by_prop_id.items()
+    }
+    for prop_step in proposal.steps:
+        final_step = final_step_by_prop_id[str(prop_step.id)]
+        final_step.routes = _remap_routes(prop_step.routes, final_id_by_prop_id)
+        session.add(final_step)
 
     # Metadados — copiados em bloco do proposal pro original. Notar que
     # `status` (PUBLISHED), `created_by`, `access_count`, `id` ficam fora
@@ -1062,6 +1186,11 @@ def _clone_published_into_proposal(
     # Flush para gerar o id da proposta antes de associar steps.
     session.flush()
 
+    # id da etapa no original -> id da etapa clonada, para remapear as
+    # saidas (`routes`) depois que todas as etapas existirem.
+    clone_id_by_orig_id: dict[str, UUID] = {}
+    clones: list[tuple[FlowStep, FlowStep]] = []
+
     for orig_step in full_original.steps:
         new_step = FlowStep(
             process_id=proposal.id,
@@ -1071,12 +1200,15 @@ def _clone_published_into_proposal(
             description=orig_step.description,
             responsible=orig_step.responsible,
             estimated_time=orig_step.estimated_time,
+            is_conditional=orig_step.is_conditional,
             cloned_from_step_id=orig_step.id,
             created_at=now,
             updated_at=now,
         )
         session.add(new_step)
         session.flush()
+        clone_id_by_orig_id[str(orig_step.id)] = new_step.id
+        clones.append((orig_step, new_step))
         for orig_res in orig_step.resources:
             session.add(
                 StepResource(
@@ -1090,6 +1222,10 @@ def _clone_published_into_proposal(
                     updated_at=now,
                 )
             )
+
+    for orig_step, new_step in clones:
+        new_step.routes = _remap_routes(orig_step.routes, clone_id_by_orig_id)
+        session.add(new_step)
 
     session.commit()
     session.refresh(proposal)

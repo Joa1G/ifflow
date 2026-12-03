@@ -41,6 +41,7 @@ O FastAPI gera o OpenAPI automaticamente em `/openapi.json` e uma UI em `/docs`.
 | `STEP_NOT_FOUND` | 404 | Etapa inexistente ou fora do processo do path |
 | `RESOURCE_NOT_FOUND` | 404 | Recurso inexistente ou fora do step do path |
 | `SECTOR_NOT_FOUND` | 404 | Setor referenciado não existe |
+| `INVALID_STEP_ROUTE` | 400 | Saída de etapa aponta para a própria etapa ou para uma etapa que não existe neste processo. `details.invalid_target_step_ids` lista os destinos inválidos |
 | `EMAIL_ALREADY_EXISTS` | 409 | Email já cadastrado |
 | `PROCESS_NOT_EDITABLE` | 409 | Processo está ARCHIVED — não aceita mais mutação |
 | `PROCESS_LOCKED_IN_REVIEW` | 409 | Processo em IN_REVIEW — autor precisa fazer `withdraw` antes de editar |
@@ -376,6 +377,11 @@ Retorna o fluxo completo com etapas, setores e recursos. **Exige autenticação.
       "description": "...",
       "responsible": "Solicitante",
       "estimated_time": "1 dia",
+      "is_conditional": false,
+      "routes": [
+        { "label": "Conforme", "target_step_id": "uuid" },
+        { "label": "Não conforme", "target_step_id": "uuid" }
+      ],
       "resources": [
         {
           "id": "uuid",
@@ -476,6 +482,18 @@ Volta o processo para rascunho para o autor (ou admin) editar. Outro estado é 4
 ### POST /processes/{process_id}/steps/{step_id}/resources
 ### DELETE /processes/{process_id}/steps/{step_id}/resources/{resource_id}
 Mutações no fluxo seguem ownership do processo pai e exigem que o processo esteja editável (não ARCHIVED, não IN_REVIEW). IDOR é barrado (step_id precisa pertencer ao process_id, resource_id ao step_id; mismatch → 404). Permissão: autor ou admin.
+
+**Etapas condicionais e saídas.** O body de criação/edição de etapa (e a resposta `FlowStepAdminView`) inclui:
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `is_conditional` | bool, padrão `false` | A etapa só acontece em alguns casos (ex.: quando há pendências). Informativo. |
+| `routes` | lista de `{label, target_step_id}`, padrão `[]`, máx. 5 | Saídas da etapa (decisões e retornos). Lista vazia = segue para a próxima na ordem. `label`: 1–100 caracteres. |
+
+- `target_step_id` precisa ser uma etapa **do mesmo processo** e diferente da própria etapa; senão → 400 `INVALID_STEP_ROUTE`.
+- No PATCH, `routes` substitui a lista inteira (`[]` limpa); omitir mantém. `null` em `is_conditional`/`routes` é ignorado.
+- Ao apagar uma etapa, as saídas de outras etapas que apontavam para ela são removidas.
+- Na proposta de edição (B-30), o clone e o merge da aprovação remapeiam os destinos para os ids corretos (da proposta e, depois, do original).
 
 ## Endpoints — Moderação (admin)
 
