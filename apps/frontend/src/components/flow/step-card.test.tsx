@@ -14,6 +14,8 @@ const baseStep: FlowStepRead = {
   description: "Abertura do processo eletrônico pelo servidor.",
   responsible: "Servidor interessado",
   estimated_time: "1 dia útil",
+  is_conditional: false,
+  routes: [],
   resources: [],
 };
 
@@ -76,5 +78,19 @@ describe("<StepCard />", () => {
       />,
     );
     expect(screen.getByTestId("slot")).toBeInTheDocument();
+  });
+
+  it("etapa comum não mostra o selo 'Condicional'", () => {
+    render(<StepCard step={baseStep} />);
+    expect(screen.queryByText("Condicional")).not.toBeInTheDocument();
+  });
+
+  it("etapa condicional mostra o selo e anuncia no nome acessível", () => {
+    render(<StepCard step={{ ...baseStep, is_conditional: true }} />);
+
+    expect(screen.getByText("Condicional")).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: /Etapa 3: .*\(condicional\)/i }),
+    ).toBeInTheDocument();
   });
 });

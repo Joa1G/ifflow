@@ -1,7 +1,14 @@
 import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 
+import { cn } from "../../lib/utils";
 import type { components } from "../../types/api";
+import {
+  flowStepDomId,
+  padOrder,
+  useFlowNavigation,
+} from "./flow-navigation";
+import { ConditionalBadge, StepRoutes } from "./step-routes";
 import {
   Table,
   TableBody,
@@ -29,6 +36,7 @@ export function FlowTable({
   renderStatusControl,
 }: FlowTableProps) {
   const sectorCount = countUniqueSectors(steps);
+  const { highlightedStepId } = useFlowNavigation();
 
   return (
     <div>
@@ -62,12 +70,16 @@ export function FlowTable({
 
           <TableBody>
             {steps.map((step) => {
-              const paddedOrder = String(step.order).padStart(2, "0");
+              const paddedOrder = padOrder(step.order);
 
               return (
                 <TableRow
                   key={step.id}
-                  className="border-border hover:bg-ifflow-bone/60"
+                  id={flowStepDomId(step.id)}
+                  className={cn(
+                    "scroll-mt-24 border-border hover:bg-ifflow-bone/60",
+                    highlightedStepId === step.id && "bg-primary/10",
+                  )}
                 >
                   <TableCell className="px-6 py-5 font-mono text-4xl font-light leading-none text-foreground/80">
                     {paddedOrder}
@@ -75,9 +87,17 @@ export function FlowTable({
 
                   <TableCell className="px-6 py-5 align-top">
                     <div className="max-w-[32rem]">
+                      {step.is_conditional ? (
+                        <div className="mb-2">
+                          <ConditionalBadge />
+                        </div>
+                      ) : null}
                       <p className="text-[15px] font-semibold leading-[1.35] text-foreground">
                         {step.title}
                       </p>
+                      <div className="max-w-[22rem]">
+                        <StepRoutes step={step} />
+                      </div>
                     </div>
                   </TableCell>
 

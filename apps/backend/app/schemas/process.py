@@ -162,6 +162,23 @@ class StepResourceRead(BaseModel):
     content: str | None
 
 
+class StepRoute(BaseModel):
+    """Uma saida de etapa: rotulo curto + etapa de destino no mesmo processo.
+
+    Ex.: `{"label": "Conforme", "target_step_id": "<id da etapa 14>"}`.
+    Usado tanto na entrada (create/update) quanto na saida (read). O service
+    valida que o destino pertence ao mesmo processo e nao e a propria etapa.
+    """
+
+    label: str = Field(min_length=1, max_length=100)
+    target_step_id: UUID
+
+
+# Limite de saidas por etapa. Decisoes reais tem 2-3 caminhos; 5 da folga
+# sem permitir payloads gigantes num campo JSON.
+MAX_STEP_ROUTES = 5
+
+
 class FlowStepRead(BaseModel):
     """Etapa do fluxo ja com recursos embutidos, no formato do CONTRACTS.md.
 
@@ -177,6 +194,8 @@ class FlowStepRead(BaseModel):
     description: str
     responsible: str
     estimated_time: str
+    is_conditional: bool
+    routes: list[StepRoute]
     resources: list[StepResourceRead]
 
 
@@ -211,10 +230,16 @@ class FlowStepCreate(BaseModel):
     description: str = Field(min_length=1)
     responsible: str = Field(min_length=1, max_length=255)
     estimated_time: str = Field(min_length=1, max_length=100)
+    is_conditional: bool = False
+    routes: list[StepRoute] = Field(default_factory=list, max_length=MAX_STEP_ROUTES)
 
 
 class FlowStepUpdate(BaseModel):
-    """PATCH de etapa — todos opcionais. `order` permite reordenacao."""
+    """PATCH de etapa — todos opcionais. `order` permite reordenacao.
+
+    `routes` substitui a lista inteira quando enviado (`[]` limpa). `null`
+    em `is_conditional`/`routes` e ignorado pelo service (colunas NOT NULL).
+    """
 
     sector_id: UUID | None = None
     order: int | None = None
@@ -222,6 +247,8 @@ class FlowStepUpdate(BaseModel):
     description: str | None = Field(default=None, min_length=1)
     responsible: str | None = Field(default=None, min_length=1, max_length=255)
     estimated_time: str | None = Field(default=None, min_length=1, max_length=100)
+    is_conditional: bool | None = None
+    routes: list[StepRoute] | None = Field(default=None, max_length=MAX_STEP_ROUTES)
 
 
 class FlowStepAdminView(BaseModel):
@@ -240,6 +267,8 @@ class FlowStepAdminView(BaseModel):
     description: str
     responsible: str
     estimated_time: str
+    is_conditional: bool
+    routes: list[StepRoute]
 
 
 # ---------- StepResource (admin CRUD — B-17) ----------

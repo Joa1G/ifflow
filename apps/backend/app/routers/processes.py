@@ -47,6 +47,7 @@ from app.schemas.process import (
     StepResourceCreate,
     StepResourceRead,
     StepResourceUpdate,
+    StepRoute,
 )
 from app.services import process_service
 
@@ -156,6 +157,9 @@ def get_process_flow(
     # e as tabelas tem poucos steps por processo; ORDER BY na query exigiria
     # escopar o eager loader com .order_by(), complicacao sem payoff.
     sorted_steps = sorted(process.steps, key=lambda s: s.order_index)
+    # Defesa em profundidade: o service ja mantem as saidas consistentes,
+    # mas so expomos destinos que sao etapas deste mesmo processo.
+    step_ids = {str(step.id) for step in sorted_steps}
 
     return ProcessFullFlow(
         process=ProcessRef(id=process.id, title=process.title),
@@ -172,6 +176,12 @@ def get_process_flow(
                 description=step.description,
                 responsible=step.responsible,
                 estimated_time=step.estimated_time,
+                is_conditional=step.is_conditional,
+                routes=[
+                    StepRoute(**route)
+                    for route in step.routes
+                    if route["target_step_id"] in step_ids
+                ],
                 resources=[
                     StepResourceRead(
                         id=resource.id,
@@ -223,6 +233,8 @@ def _step_to_view(step) -> FlowStepAdminView:
         description=step.description,
         responsible=step.responsible,
         estimated_time=step.estimated_time,
+        is_conditional=step.is_conditional,
+        routes=[StepRoute(**route) for route in step.routes],
     )
 
 

@@ -68,10 +68,46 @@ describe("flowStepSchema", () => {
     description: "Abertura do processo eletrônico pelo servidor.",
     responsible: "Servidor interessado",
     estimated_time: "1 dia útil",
+    is_conditional: false,
+    routes: [],
   };
+  const TARGET_ID = "33333333-3333-4333-8333-333333333333";
 
   it("aceita input válido", () => {
     expect(flowStepSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("aceita etapa condicional com saídas válidas", () => {
+    const out = flowStepSchema.safeParse({
+      ...valid,
+      is_conditional: true,
+      routes: [{ label: "Conforme", target_step_id: TARGET_ID }],
+    });
+    expect(out.success).toBe(true);
+  });
+
+  it("rejeita saída sem rótulo", () => {
+    const out = flowStepSchema.safeParse({
+      ...valid,
+      routes: [{ label: "  ", target_step_id: TARGET_ID }],
+    });
+    expect(out.success).toBe(false);
+  });
+
+  it("rejeita saída sem etapa de destino", () => {
+    const out = flowStepSchema.safeParse({
+      ...valid,
+      routes: [{ label: "Conforme", target_step_id: "" }],
+    });
+    expect(out.success).toBe(false);
+  });
+
+  it("rejeita mais de 5 saídas", () => {
+    const routes = Array.from({ length: 6 }, (_, i) => ({
+      label: `Saída ${i}`,
+      target_step_id: TARGET_ID,
+    }));
+    expect(flowStepSchema.safeParse({ ...valid, routes }).success).toBe(false);
   });
 
   it("rejeita sector_id que não é UUID", () => {

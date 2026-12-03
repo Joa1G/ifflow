@@ -1,7 +1,14 @@
 import { ArrowRight, Clock, User } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { cn } from "../../lib/utils";
 import type { components } from "../../types/api";
+import {
+  flowStepDomId,
+  padOrder,
+  useFlowNavigation,
+} from "./flow-navigation";
+import { ConditionalBadge, StepRoutes } from "./step-routes";
 
 type FlowStepRead = components["schemas"]["FlowStepRead"];
 
@@ -24,14 +31,25 @@ interface StepCardProps {
  * e o botão "Ver detalhes" — e aninhar botão dentro de botão é inválido
  * em HTML. O clique que abre o modal passou a acontecer só no botão
  * dedicado, mantendo as duas ações semanticamente separadas.
+ *
+ * Etapa condicional ganha borda tracejada + selo "Condicional"; etapa com
+ * saídas (`routes`) mostra o bloco "Decisão"/"Próximo passo" com botões que
+ * levam à etapa de destino (ver step-routes.tsx).
  */
 export function StepCard({ step, onSelect, statusControl }: StepCardProps) {
-  const paddedOrder = String(step.order).padStart(2, "0");
+  const paddedOrder = padOrder(step.order);
+  const { highlightedStepId } = useFlowNavigation();
+  const isHighlighted = highlightedStepId === step.id;
 
   return (
     <article
-      aria-label={`Etapa ${step.order}: ${step.title}`}
-      className="group flex w-[280px] flex-shrink-0 rounded-md border border-border bg-card p-4 text-left transition-colors duration-200 focus-within:border-foreground/40 hover:border-foreground/40"
+      id={flowStepDomId(step.id)}
+      aria-label={`Etapa ${step.order}: ${step.title}${step.is_conditional ? " (condicional)" : ""}`}
+      className={cn(
+        "group flex w-[280px] flex-shrink-0 scroll-mt-24 rounded-md border bg-card p-4 text-left transition-[border-color,box-shadow] duration-200 focus-within:border-foreground/40 hover:border-foreground/40",
+        step.is_conditional ? "border-dashed border-foreground/40" : "border-border",
+        isHighlighted && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+      )}
     >
       <div className="grid w-full grid-cols-[auto_1fr] gap-x-4">
         <div className="flex flex-col items-center justify-center border-r border-border pr-4">
@@ -44,6 +62,11 @@ export function StepCard({ step, onSelect, statusControl }: StepCardProps) {
         </div>
 
         <div className="flex min-w-0 flex-col">
+          {step.is_conditional ? (
+            <div className="mb-2">
+              <ConditionalBadge />
+            </div>
+          ) : null}
           <h3 className="line-clamp-2 text-[15px] font-semibold leading-[1.3] text-foreground">
             {step.title}
           </h3>
@@ -64,6 +87,8 @@ export function StepCard({ step, onSelect, statusControl }: StepCardProps) {
               {step.description}
             </p>
           ) : null}
+
+          <StepRoutes step={step} />
 
           <div className="mt-3 flex flex-col gap-2">
             {statusControl ? <div>{statusControl}</div> : null}

@@ -205,6 +205,7 @@ describe("useCreateStep / useUpdateStep / useDeleteStep", () => {
         description: "Abertura",
         responsible: "Servidor",
         estimated_time: "1 dia",
+        is_conditional: false,
       },
     });
 

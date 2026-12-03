@@ -1,8 +1,10 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { components } from "../../types/api";
 import { LinearFlow } from "./linear-flow";
 import { FlowTable } from "./flow-table";
+import { FlowNavigationProvider, flowStepDomId } from "./flow-navigation";
 import { Swimlane } from "./swimlane";
 
 type FlowStepRead = components["schemas"]["FlowStepRead"];
@@ -22,6 +24,9 @@ interface FlowViewerProps {
 }
 
 export type FlowViewMode = "swimlane" | "linear" | "table";
+
+/** Quanto tempo a etapa de destino fica destacada após "→ Etapa X". */
+const HIGHLIGHT_MS = 2500;
 
 /**
  * Ordena os setores pela ORDEM DA PRIMEIRA APARIÇÃO no fluxo: o setor
@@ -80,7 +85,44 @@ export function FlowViewer({
   const sortedSteps = [...flow.steps].sort((a, b) => a.order - b.order);
   const sectors = collectSectorsInFlowOrder(sortedSteps);
 
+  const stepsById = useMemo(
+    () => new Map(flow.steps.map((step) => [step.id, step])),
+    [flow.steps],
+  );
+  const [highlightedStepId, setHighlightedStepId] = useState<string | null>(
+    null,
+  );
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    },
+    [],
+  );
+
+  // "→ Etapa X": rola até o card de destino na visualização atual e o
+  // destaca por alguns segundos, para o olho achar onde caiu.
+  const goToStep = useCallback((stepId: string) => {
+    setHighlightedStepId(stepId);
+    // scrollIntoView não existe no jsdom (testes) — chamada opcional.
+    document
+      .getElementById(flowStepDomId(stepId))
+      ?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "center" });
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(
+      () => setHighlightedStepId(null),
+      HIGHLIGHT_MS,
+    );
+  }, []);
+
+  const navigation = useMemo(
+    () => ({ stepsById, highlightedStepId, goToStep }),
+    [stepsById, highlightedStepId, goToStep],
+  );
+
   return (
+    <FlowNavigationProvider value={navigation}>
     <div className="overflow-x-auto">
       <div className="min-w-fit">
         {viewMode === "swimlane" ? (
@@ -127,5 +169,6 @@ export function FlowViewer({
         )}
       </div>
     </div>
+    </FlowNavigationProvider>
   );
 }

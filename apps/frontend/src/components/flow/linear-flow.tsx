@@ -1,7 +1,14 @@
 import { ArrowRight, Clock, User } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { cn } from "../../lib/utils";
 import type { components } from "../../types/api";
+import {
+  flowStepDomId,
+  padOrder,
+  useFlowNavigation,
+} from "./flow-navigation";
+import { ConditionalBadge, StepRoutes } from "./step-routes";
 
 type FlowStepRead = components["schemas"]["FlowStepRead"];
 
@@ -16,7 +23,8 @@ export function LinearFlow({
   onSelectStep,
   renderStatusControl,
 }: LinearFlowProps) {
-  const totalSteps = String(steps.length).padStart(2, "0");
+  const totalSteps = padOrder(steps.length);
+  const { highlightedStepId } = useFlowNavigation();
 
   return (
     <div
@@ -25,14 +33,22 @@ export function LinearFlow({
       className="flex min-w-fit items-stretch gap-4 pb-2"
     >
       {steps.map((step, index) => {
-        const paddedOrder = String(step.order).padStart(2, "0");
+        const paddedOrder = padOrder(step.order);
         const isLast = index === steps.length - 1;
 
         return (
           <div key={step.id} role="listitem" className="flex items-center gap-4">
             <article
-              aria-label={`Etapa ${step.order}: ${step.title}`}
-              className="flex w-[320px] flex-shrink-0 flex-col rounded-md border border-border bg-card text-left"
+              id={flowStepDomId(step.id)}
+              aria-label={`Etapa ${step.order}: ${step.title}${step.is_conditional ? " (condicional)" : ""}`}
+              className={cn(
+                "flex w-[320px] flex-shrink-0 scroll-mt-24 flex-col rounded-md border bg-card text-left transition-shadow duration-200",
+                step.is_conditional
+                  ? "border-dashed border-foreground/40"
+                  : "border-border",
+                highlightedStepId === step.id &&
+                  "ring-2 ring-primary ring-offset-2 ring-offset-background",
+              )}
             >
               <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
                 <div className="flex min-w-0 items-center gap-2">
@@ -61,6 +77,11 @@ export function LinearFlow({
                   </div>
 
                   <div className="min-w-0 flex-1">
+                    {step.is_conditional ? (
+                      <div className="mb-2">
+                        <ConditionalBadge />
+                      </div>
+                    ) : null}
                     <h3 className="text-[15px] font-semibold leading-[1.3] text-foreground">
                       {step.title}
                     </h3>
@@ -83,6 +104,8 @@ export function LinearFlow({
                     ) : null}
                   </div>
                 </div>
+
+                <StepRoutes step={step} />
 
                 <div className="mt-4 flex flex-col gap-2">
                   {renderStatusControl ? (

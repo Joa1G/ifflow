@@ -48,14 +48,29 @@ beforeEach(() => {
 
 afterEach(() => server.resetHandlers());
 
-function renderDialog() {
+const EXISTING_STEP_ID = "33333333-3333-4333-8333-333333333333";
+const existingStep = {
+  id: EXISTING_STEP_ID,
+  order: 1,
+  sector: { id: SECTOR_ID, name: "PROAD", acronym: "PROAD" },
+  title: "Receber o processo",
+  description: "Recebe o processo do Protocolo.",
+  responsible: "PROAD",
+  estimated_time: "No mesmo dia",
+  is_conditional: false,
+  routes: [],
+  resources: [],
+};
+
+function renderDialog(allSteps: (typeof existingStep)[] = []) {
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
       <StepEditorDialog
         processId={PROCESS_ID}
         step={null}
-        nextOrder={1}
+        nextOrder={allSteps.length + 1}
+        allSteps={allSteps}
         open
         onOpenChange={onOpenChange}
       />
@@ -83,11 +98,11 @@ describe("<StepEditorDialog /> em modo create", () => {
 
     // Radix Select trigger é um <button role="combobox">; FormLabel
     // associa via htmlFor que não funciona para botões — então buscamos
-    // o combobox como o único da página (Input order é spinbutton).
+    // pela posição: o 1º combobox é o setor, o 2º o tipo de etapa.
     await waitFor(() =>
-      expect(screen.getByRole("combobox")).not.toBeDisabled(),
+      expect(screen.getAllByRole("combobox")[0]).not.toBeDisabled(),
     );
-    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getAllByRole("combobox")[0]!);
     await user.click(screen.getByRole("option", { name: /PROAD/i }));
 
     await user.type(screen.getByLabelText(/^Título$/i), "Autuar processo");
@@ -109,6 +124,74 @@ describe("<StepEditorDialog /> em modo create", () => {
       order: 1,
       title: "Autuar processo",
       responsible: "Servidor interessado",
+      is_conditional: false,
+      routes: [],
     });
+  });
+
+  it("envia etapa condicional com uma saída para outra etapa", async () => {
+    let receivedBody: unknown = null;
+    server.use(
+      http.get(`${BASE}/sectors`, () => HttpResponse.json(sectorsPayload)),
+      http.post(
+        `${BASE}/processes/${PROCESS_ID}/steps`,
+        async ({ request }) => {
+          receivedBody = await request.json();
+          return HttpResponse.json({});
+        },
+      ),
+    );
+
+    const user = userEvent.setup();
+    const { onOpenChange } = renderDialog([existingStep]);
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("combobox")[0]).not.toBeDisabled(),
+    );
+    await user.click(screen.getAllByRole("combobox")[0]!);
+    await user.click(screen.getByRole("option", { name: /PROAD — PROAD/i }));
+
+    await user.type(screen.getByLabelText(/^Título$/i), "Devolver à PROAD");
+    await user.type(
+      screen.getByLabelText(/Descrição/i),
+      "Envia o processo corrigido de volta.",
+    );
+    await user.type(screen.getByLabelText(/Responsável/i), "CGCC");
+    await user.type(screen.getByLabelText(/Tempo estimado/i), "1 dia útil");
+
+    // Tipo de etapa -> Condicional
+    await user.click(screen.getAllByRole("combobox")[1]!);
+    await user.click(screen.getByRole("option", { name: /Condicional/i }));
+
+    // Adiciona uma saída: "Retorno" -> etapa 01
+    await user.click(screen.getByRole("button", { name: /Adicionar saída/i }));
+    await user.type(screen.getByLabelText(/Rótulo da saída 1/i), "Retorno");
+    await user.click(screen.getAllByRole("combobox")[2]!);
+    await user.click(
+      screen.getByRole("option", { name: /01 · PROAD — Receber o processo/i }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Criar etapa/i }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(receivedBody).toMatchObject({
+      is_conditional: true,
+      routes: [{ label: "Retorno", target_step_id: EXISTING_STEP_ID }],
+    });
+  });
+
+  it("desabilita 'Adicionar saída' quando não há outras etapas", async () => {
+    server.use(
+      http.get(`${BASE}/sectors`, () => HttpResponse.json(sectorsPayload)),
+    );
+
+    renderDialog([]);
+
+    expect(
+      screen.getByRole("button", { name: /Adicionar saída/i }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/Cadastre outras etapas para poder apontar saídas/i),
+    ).toBeInTheDocument();
   });
 });

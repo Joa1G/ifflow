@@ -117,6 +117,7 @@ export function StepsSection({
             processId={processId}
             step={editingStep}
             nextOrder={nextOrder}
+            allSteps={sortedSteps}
             open={editorOpen}
             onOpenChange={setEditorOpen}
           />
@@ -137,6 +138,7 @@ export function StepsSection({
             processId={processId}
             step={step}
             previousStep={index > 0 ? sortedSteps[index - 1]! : null}
+            allSteps={sortedSteps}
             nextStep={
               index < sortedSteps.length - 1 ? sortedSteps[index + 1]! : null
             }
@@ -163,6 +165,7 @@ export function StepsSection({
           processId={processId}
           step={editingStep}
           nextOrder={nextOrder}
+          allSteps={sortedSteps}
           open={editorOpen}
           onOpenChange={setEditorOpen}
         />
