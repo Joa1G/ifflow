@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import { useEffect } from "react";
-import { FormProvider, useForm } from "react-hook-form";
+import { FormProvider, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
 import {
@@ -25,6 +25,7 @@ import {
 } from "../ui/dialog";
 import {
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -51,6 +52,11 @@ interface StepEditorDialogProps {
   step: FlowStepRead | null;
   /** Próximo `order` disponível, usado quando criando do zero. */
   nextOrder: number;
+  /**
+   * Todas as etapas do processo (ordenadas) — opções de destino das saídas.
+   * A própria etapa em edição é filtrada.
+   */
+  allSteps?: FlowStepRead[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -67,6 +73,11 @@ function buildDefaults(
       description: step.description,
       responsible: step.responsible,
       estimated_time: step.estimated_time,
+      is_conditional: step.is_conditional,
+      routes: step.routes.map((r) => ({
+        label: r.label,
+        target_step_id: r.target_step_id,
+      })),
     };
   }
   return {
@@ -76,8 +87,13 @@ function buildDefaults(
     description: "",
     responsible: "",
     estimated_time: "",
+    is_conditional: false,
+    routes: [],
   };
 }
+
+/** Máximo de saídas por etapa — espelha MAX_STEP_ROUTES do backend. */
+const MAX_ROUTES = 5;
 
 /**
  * Modal de criação/edição de etapa.
@@ -92,6 +108,7 @@ export function StepEditorDialog({
   processId,
   step,
   nextOrder,
+  allSteps = [],
   open,
   onOpenChange,
 }: StepEditorDialogProps) {
@@ -105,6 +122,8 @@ export function StepEditorDialog({
     defaultValues: buildDefaults(step, nextOrder),
     mode: "onBlur",
   });
+  const routesArray = useFieldArray({ control: form.control, name: "routes" });
+  const targetOptions = allSteps.filter((s) => s.id !== step?.id);
 
   // Quando trocar de step alvo (ou de modo), reseta o form com os defaults
   // novos. Sem isso, abrir o dialog para editar A e depois B mostraria os
@@ -291,6 +310,133 @@ export function StepEditorDialog({
                   )}
                 />
               </div>
+
+              <FormField
+                control={form.control}
+                name="is_conditional"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Tipo de etapa</FormLabel>
+                    <Select
+                      value={field.value ? "conditional" : "always"}
+                      onValueChange={(v) => field.onChange(v === "conditional")}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="always">Sempre acontece</SelectItem>
+                        <SelectItem value="conditional">
+                          Condicional — só em alguns casos
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      Ex.: etapas que só existem quando há pendências.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <fieldset className="grid gap-3">
+                <legend className="text-sm font-medium leading-none">
+                  Saídas da etapa
+                </legend>
+                <p className="text-[0.8rem] text-muted-foreground">
+                  Use para decisões (ex.: “Conforme” → etapa 14, “Não
+                  conforme” → etapa 10) ou retornos. Sem saídas, o fluxo segue
+                  para a próxima etapa na ordem.
+                </p>
+
+                {routesArray.fields.map((item, index) => (
+                  <div
+                    key={item.id}
+                    className="grid items-start gap-2 sm:grid-cols-[1fr_1.4fr_auto]"
+                  >
+                    <FormField
+                      control={form.control}
+                      name={`routes.${index}.label`}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="sr-only">
+                            Rótulo da saída {index + 1}
+                          </FormLabel>
+                          <FormControl>
+                            <Input placeholder="Ex: Conforme" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name={`routes.${index}.target_step_id`}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel className="sr-only">
+                            Etapa de destino da saída {index + 1}
+                          </FormLabel>
+                          <Select
+                            value={field.value || undefined}
+                            onValueChange={field.onChange}
+                          >
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Vai para a etapa..." />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {targetOptions.map((s) => (
+                                <SelectItem key={s.id} value={s.id}>
+                                  {String(s.order).padStart(2, "0")} ·{" "}
+                                  {s.sector.acronym} — {s.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remover saída ${index + 1}`}
+                      onClick={() => routesArray.remove(index)}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      targetOptions.length === 0 ||
+                      routesArray.fields.length >= MAX_ROUTES
+                    }
+                    onClick={() =>
+                      routesArray.append({ label: "", target_step_id: "" })
+                    }
+                  >
+                    <Plus aria-hidden className="mr-1 h-3.5 w-3.5" />
+                    Adicionar saída
+                  </Button>
+                  {targetOptions.length === 0 ? (
+                    <p className="mt-2 text-[0.8rem] text-muted-foreground">
+                      Cadastre outras etapas para poder apontar saídas para
+                      elas.
+                    </p>
+                  ) : null}
+                </div>
+              </fieldset>
             </form>
           </FormProvider>
 

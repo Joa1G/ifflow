@@ -37,6 +37,8 @@ const flowPayload = {
       description: "Abertura do processo eletrônico pelo servidor.",
       responsible: "Servidor interessado",
       estimated_time: "1 dia útil",
+      is_conditional: false,
+      routes: [],
       resources: [],
     },
   ],

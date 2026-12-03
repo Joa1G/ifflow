@@ -194,8 +194,8 @@ class FlowStepRead(BaseModel):
     description: str
     responsible: str
     estimated_time: str
-    is_conditional: bool = False
-    routes: list[StepRoute] = Field(default_factory=list)
+    is_conditional: bool
+    routes: list[StepRoute]
     resources: list[StepResourceRead]
 
 

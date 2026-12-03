@@ -31,6 +31,8 @@ const flow: ProcessFullFlow = {
       description: "Abertura do processo pelo servidor.",
       responsible: "Servidor interessado",
       estimated_time: "1 dia útil",
+      is_conditional: false,
+      routes: [],
       resources: [],
     },
     {
@@ -41,6 +43,8 @@ const flow: ProcessFullFlow = {
       description: "Verificar elegibilidade conforme Lei 11.091/2005.",
       responsible: "Chefe de Divisão DRH",
       estimated_time: "5 dias úteis",
+      is_conditional: false,
+      routes: [],
       resources: [],
     },
     {
@@ -51,6 +55,8 @@ const flow: ProcessFullFlow = {
       description: "Consolidar análise e encaminhar ao Reitor.",
       responsible: "Coordenação PROAD",
       estimated_time: "2 dias úteis",
+      is_conditional: false,
+      routes: [],
       resources: [],
     },
   ],
@@ -169,5 +175,72 @@ describe("<FlowViewer />", () => {
     expect(
       screen.getByRole("separator", { name: /fim do fluxo/i }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("<FlowViewer /> — decisões e retornos", () => {
+  // s2 decide entre seguir para s3 ou voltar para s1; s3 é condicional.
+  const flowWithRoutes: ProcessFullFlow = {
+    ...flow,
+    steps: flow.steps.map((step) => {
+      if (step.id === "s2") {
+        return {
+          ...step,
+          routes: [
+            { label: "Conforme", target_step_id: "s3" },
+            { label: "Não conforme", target_step_id: "s1" },
+          ],
+        };
+      }
+      if (step.id === "s3") return { ...step, is_conditional: true };
+      return step;
+    }),
+  };
+
+  it.each(["swimlane", "linear", "table"] as const)(
+    "mostra o bloco de decisão com o destino (número e setor) em %s",
+    (viewMode) => {
+      render(<FlowViewer flow={flowWithRoutes} viewMode={viewMode} />);
+
+      expect(screen.getByText("Decisão")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: /Conforme: ir para a etapa 3, Consolidar parecer \(PROAD\)/i,
+        }),
+      ).toHaveTextContent("→ Etapa 03· PROAD");
+      expect(
+        screen.getByRole("button", { name: /Não conforme: ir para a etapa 1/i }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Condicional")).toBeInTheDocument();
+    },
+  );
+
+  it("clicar no destino destaca a etapa de destino", () => {
+    render(<FlowViewer flow={flowWithRoutes} />);
+    const target = screen.getByRole("article", {
+      name: /Etapa 1: Autuar processo no SIPAC/i,
+    });
+    expect(target.className).not.toMatch(/ring-primary/);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Não conforme: ir para a etapa 1/i }),
+    );
+
+    expect(target.className).toMatch(/ring-primary/);
+  });
+
+  it("ignora saída cujo destino não está no fluxo", () => {
+    const broken: ProcessFullFlow = {
+      ...flow,
+      steps: flow.steps.map((step) =>
+        step.id === "s1"
+          ? { ...step, routes: [{ label: "Fantasma", target_step_id: "nao-existe" }] }
+          : step,
+      ),
+    };
+    render(<FlowViewer flow={broken} />);
+
+    expect(screen.queryByText("Fantasma")).not.toBeInTheDocument();
+    expect(screen.queryByText("Próximo passo")).not.toBeInTheDocument();
   });
 });

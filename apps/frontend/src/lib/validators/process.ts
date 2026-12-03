@@ -96,6 +96,24 @@ export const flowStepSchema = z.object({
     .trim()
     .min(1, "Informe o tempo estimado.")
     .max(60),
+  /** Etapa que só acontece em alguns casos (ex.: quando há pendências). */
+  is_conditional: z.boolean(),
+  /**
+   * Saídas da etapa (decisões e retornos). Vazio = segue para a próxima na
+   * ordem. Limites espelham o backend (StepRoute / MAX_STEP_ROUTES = 5).
+   */
+  routes: z
+    .array(
+      z.object({
+        label: z
+          .string()
+          .trim()
+          .min(1, "Informe o rótulo da saída (ex: Conforme).")
+          .max(100),
+        target_step_id: z.string().uuid("Escolha a etapa de destino."),
+      }),
+    )
+    .max(5, "No máximo 5 saídas por etapa."),
 });
 
 export type FlowStepInput = z.infer<typeof flowStepSchema>;

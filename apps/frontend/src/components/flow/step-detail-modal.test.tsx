@@ -22,6 +22,8 @@ function makeStep(resources: StepResourceRead[] = []): FlowStepRead {
     description: "Abertura do processo eletrônico pelo servidor interessado.",
     responsible: "Servidor interessado",
     estimated_time: "1 dia útil",
+    is_conditional: false,
+    routes: [],
     resources,
   };
 }

@@ -6,6 +6,8 @@ import {
   useUpdateStep,
 } from "../../hooks/use-processes-management";
 import type { components } from "../../types/api";
+import { padOrder } from "../flow/flow-navigation";
+import { ConditionalBadge } from "../flow/step-routes";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +30,8 @@ interface AdminStepCardProps {
   previousStep: FlowStepRead | null;
   /** Step imediatamente abaixo na ordem atual, se houver. */
   nextStep: FlowStepRead | null;
+  /** Todas as etapas — para mostrar o número da etapa de destino das saídas. */
+  allSteps?: FlowStepRead[];
   onEdit: (step: FlowStepRead) => void;
   onViewDetails: (step: FlowStepRead) => void;
   /**
@@ -50,6 +54,7 @@ export function AdminStepCard({
   step,
   previousStep,
   nextStep,
+  allSteps = [],
   onEdit,
   onViewDetails,
   editable = true,
@@ -61,6 +66,13 @@ export function AdminStepCard({
   const resourceCount = step.resources.length;
   const isFirst = previousStep === null;
   const isLast = nextStep === null;
+  // Resumo textual das saídas: "Conforme → 14 · Não conforme → 10".
+  const routeSummary = step.routes
+    .map((route) => {
+      const target = allSteps.find((s) => s.id === route.target_step_id);
+      return target ? `${route.label} → ${padOrder(target.order)}` : null;
+    })
+    .filter((item): item is string => item !== null);
 
   const swap = (other: FlowStepRead) => {
     updateMutation.mutate({
@@ -98,6 +110,11 @@ export function AdminStepCard({
       </div>
 
       <div className="min-w-0">
+        {step.is_conditional ? (
+          <div className="mb-1.5">
+            <ConditionalBadge />
+          </div>
+        ) : null}
         <h3 className="font-serif text-base font-medium leading-snug text-ifflow-ink">
           {step.title}
         </h3>
@@ -117,6 +134,14 @@ export function AdminStepCard({
             {resourceCount} {resourceCount === 1 ? "recurso" : "recursos"}
           </span>
         </dl>
+        {routeSummary.length > 0 ? (
+          <p className="mt-1.5 text-[11px] text-ifflow-muted">
+            <span className="font-semibold text-primary">
+              {routeSummary.length > 1 ? "Decisão:" : "Próximo passo:"}
+            </span>{" "}
+            {routeSummary.join(" · ")}
+          </p>
+        ) : null}
         <button
           type="button"
           onClick={() => onViewDetails(step)}
@@ -184,7 +209,8 @@ export function AdminStepCard({
                     Remover esta etapa?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    Os recursos vinculados a “{step.title}” também serão removidos.
+                    Os recursos vinculados a “{step.title}” também serão removidos,
+                    assim como as saídas de outras etapas que apontam para ela.
                     Esta ação não pode ser desfeita.
                   </AlertDialogDescription>
                 </AlertDialogHeader>

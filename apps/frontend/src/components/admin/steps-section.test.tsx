@@ -57,6 +57,8 @@ function buildStep(resources: StepResourceRead[]): FlowStepRead {
     description: "Abertura no SIPAC.",
     responsible: "Solicitante",
     estimated_time: "1 dia",
+    is_conditional: false,
+    routes: [],
     resources,
   };
 }

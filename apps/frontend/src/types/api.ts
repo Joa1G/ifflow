@@ -724,6 +724,10 @@ export interface components {
             responsible: string;
             /** Estimated Time */
             estimated_time: string;
+            /** Is Conditional */
+            is_conditional: boolean;
+            /** Routes */
+            routes: components["schemas"]["StepRoute"][];
         };
         /**
          * FlowStepCreate
@@ -749,6 +753,13 @@ export interface components {
             responsible: string;
             /** Estimated Time */
             estimated_time: string;
+            /**
+             * Is Conditional
+             * @default false
+             */
+            is_conditional: boolean;
+            /** Routes */
+            routes?: components["schemas"]["StepRoute"][];
         };
         /**
          * FlowStepRead
@@ -775,12 +786,19 @@ export interface components {
             responsible: string;
             /** Estimated Time */
             estimated_time: string;
+            /** Is Conditional */
+            is_conditional: boolean;
+            /** Routes */
+            routes: components["schemas"]["StepRoute"][];
             /** Resources */
             resources: components["schemas"]["StepResourceRead"][];
         };
         /**
          * FlowStepUpdate
          * @description PATCH de etapa — todos opcionais. `order` permite reordenacao.
+         *
+         *     `routes` substitui a lista inteira quando enviado (`[]` limpa). `null`
+         *     em `is_conditional`/`routes` e ignorado pelo service (colunas NOT NULL).
          */
         FlowStepUpdate: {
             /** Sector Id */
@@ -795,6 +813,10 @@ export interface components {
             responsible?: string | null;
             /** Estimated Time */
             estimated_time?: string | null;
+            /** Is Conditional */
+            is_conditional?: boolean | null;
+            /** Routes */
+            routes?: components["schemas"]["StepRoute"][] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1259,6 +1281,23 @@ export interface components {
             url?: string | null;
             /** Content */
             content?: string | null;
+        };
+        /**
+         * StepRoute
+         * @description Uma saida de etapa: rotulo curto + etapa de destino no mesmo processo.
+         *
+         *     Ex.: `{"label": "Conforme", "target_step_id": "<id da etapa 14>"}`.
+         *     Usado tanto na entrada (create/update) quanto na saida (read). O service
+         *     valida que o destino pertence ao mesmo processo e nao e a propria etapa.
+         */
+        StepRoute: {
+            /** Label */
+            label: string;
+            /**
+             * Target Step Id
+             * Format: uuid
+             */
+            target_step_id: string;
         };
         /**
          * StepStatus
